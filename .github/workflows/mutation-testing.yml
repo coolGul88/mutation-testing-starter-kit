@@ -1,0 +1,46 @@
+name: "Mutation Testing (PR Delta)"
+
+on:
+  pull_request:
+    branches: [ main, develop ]
+    paths:
+      - 'src/main/java/**'
+      - 'src/test/java/**'
+
+jobs:
+  pitest-pr-delta:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'maven'
+
+      - name: Identify Modified Classes
+        id: filter
+        run: |
+          # Extract changed Java files relative to origin/main
+          CHANGED_FILES=$(git diff --name-only origin/main HEAD | grep 'src/main/java/' | sed 's|src/main/java/||g' | sed 's|.java||g' | tr '/' '.' | paste -sd "," - || true)
+          echo "Target classes: $CHANGED_FILES"
+          echo "classes=$CHANGED_FILES" >> $GITHUB_OUTPUT
+
+      - name: Run PITest on Delta
+        if: steps.filter.outputs.classes != ''
+        run: |
+          mvn test-compile org.pitest:pitest-maven:mutationCoverage \
+            -DtargetClasses=${{ steps.filter.outputs.classes }} \
+            -DmutationThreshold=70
+
+      - name: Upload HTML Mutation Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pit-reports
+          path: target/pit-reports/
